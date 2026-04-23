@@ -12,10 +12,6 @@ class AuthController extends Controller
 {
     public function register(Request $request)
     {
-        if ($request->isJson()) {
-            $request->merge($request->json()->all());
-        }
-
         $validatedData = $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|string|email|max:255|unique:users',
@@ -40,17 +36,18 @@ class AuthController extends Controller
 
     public function login(Request $request)
     {
-        if ($request->isJson()) {
-            $request->merge($request->json()->all());
-        }
+        $credentials = $request->validate([
+            'email' => 'required|string|email',
+            'password' => 'required|string',
+        ]);
 
-        if (!Auth::attempt($request->only('email', 'password'))) {
+        if (!Auth::attempt($credentials)) {
             return response()->json([
-                'message' => 'Invalid login details'
+                'message' => 'Identifiants invalides'
             ], 401);
         }
 
-        $user = User::where('email', $request['email'])->firstOrFail();
+        $user = User::where('email', $credentials['email'])->firstOrFail();
 
         $token = $user->createToken('auth_token')->plainTextToken;
 
