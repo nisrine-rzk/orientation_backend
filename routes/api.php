@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\DomainController;
 use App\Http\Controllers\Api\QuestionController;
 use App\Http\Controllers\Api\OrientationController;
 use App\Http\Controllers\Api\AdminController;
+use App\Http\Controllers\Api\FormationController;
 
 Route::post('/register', [AuthController::class, 'register']);
 Route::post('/login', [AuthController::class, 'login']);
@@ -30,4 +31,6 @@ Route::middleware('auth:sanctum')->group(function () {
     // Admin Routes (Add a custom middleware if role check is needed)
     Route::apiResource('domains', DomainController::class);
     Route::apiResource('questions', QuestionController::class);
+    Route::apiResource('formations', FormationController::class);
+    Route::get('/formations/domain/{domainId}', [FormationController::class, 'getByDomain']);
 });

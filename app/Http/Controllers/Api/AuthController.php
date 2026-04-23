@@ -12,6 +12,10 @@ class AuthController extends Controller
 {
     public function register(Request $request)
     {
+        if ($request->isJson()) {
+            $request->merge($request->json()->all());
+        }
+
         $validatedData = $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|string|email|max:255|unique:users',
@@ -36,6 +40,10 @@ class AuthController extends Controller
 
     public function login(Request $request)
     {
+        if ($request->isJson()) {
+            $request->merge($request->json()->all());
+        }
+
         if (!Auth::attempt($request->only('email', 'password'))) {
             return response()->json([
                 'message' => 'Invalid login details'
