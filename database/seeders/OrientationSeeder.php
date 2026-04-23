@@ -11,6 +11,16 @@ class OrientationSeeder extends Seeder
 {
     public function run(): void
     {
+        // Disable foreign key checks for truncation
+        \Illuminate\Support\Facades\Schema::disableForeignKeyConstraints();
+        \App\Models\Domain::truncate();
+        \App\Models\OrientationQuestion::truncate();
+        \App\Models\OrientationOption::truncate();
+        \App\Models\Formation::truncate();
+        \App\Models\Course::truncate();
+        \App\Models\Lesson::truncate();
+        \Illuminate\Support\Facades\Schema::enableForeignKeyConstraints();
+
         // 1. Create Domains
         $domains = [
             ['name' => 'Technologies & Digital', 'description' => 'Programmation, IA, réseaux et solutions numériques.', 'icon' => 'zap'],

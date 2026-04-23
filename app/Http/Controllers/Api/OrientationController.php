@@ -65,6 +65,14 @@ class OrientationController extends Controller
 
     public function getLatestResult()
     {
-        return Auth::user()->orientationResults()->with('primaryDomain')->latest()->first();
+        $result = Auth::user()->orientationResults()->with('primaryDomain')->latest()->first();
+        
+        if ($result && $result->primaryDomain) {
+            $result->recommended_formations = \App\Models\Formation::where('domain_id', $result->primary_domain_id)->get();
+        } else if ($result) {
+            $result->recommended_formations = [];
+        }
+        
+        return $result;
     }
 }
