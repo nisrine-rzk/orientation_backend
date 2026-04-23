@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\DomainController;
 use App\Http\Controllers\Api\QuestionController;
 use App\Http\Controllers\Api\OrientationController;
 use App\Http\Controllers\Api\AdminController;
+use App\Http\Controllers\Api\FormationController;
 
 Route::post('/register', [AuthController::class, 'register']);
 Route::post('/login', [AuthController::class, 'login']);
