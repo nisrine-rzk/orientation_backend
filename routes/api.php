@@ -30,4 +30,13 @@ Route::middleware('auth:sanctum')->group(function () {
     // Admin Routes (Add a custom middleware if role check is needed)
     Route::apiResource('domains', DomainController::class);
     Route::apiResource('questions', QuestionController::class);
+    
+    // Courses and Lessons Management
+    Route::apiResource('formations', \App\Http\Controllers\FormationController::class);
+    Route::apiResource('courses', \App\Http\Controllers\CourseController::class);
+    Route::apiResource('lessons', \App\Http\Controllers\LessonController::class);
+    
+    // For student/user view (if different from admin, maybe read-only routes? For now using apiResource)
+    Route::get('/formations/{formation}/courses', [\App\Http\Controllers\CourseController::class, 'byFormation']);
+    Route::get('/courses/{course}/lessons', [\App\Http\Controllers\LessonController::class, 'byCourse']);
 });

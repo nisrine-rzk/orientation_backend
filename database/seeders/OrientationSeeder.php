@@ -77,5 +77,68 @@ class OrientationSeeder extends Seeder
                 ]);
             }
         }
+        // 3. Create Formations, Courses, and Lessons
+        $formations = [
+            [
+                'domain' => 'Technologies & Digital',
+                'title' => 'Génie Logiciel',
+                'description' => 'Formation complète en développement logiciel, IA et systèmes distribués.',
+                'image' => null,
+                'courses' => [
+                    [
+                        'title' => 'Développement Full-Stack',
+                        'description' => 'Création d\'applications avec Laravel et React.',
+                        'duration' => '30h',
+                        'lessons' => [
+                            ['title' => 'Introduction à Laravel', 'content' => 'Structure MVC, routes...', 'order' => 1],
+                            ['title' => 'Introduction à React', 'content' => 'Composants, hooks...', 'order' => 2],
+                        ]
+                    ]
+                ]
+            ],
+            [
+                'domain' => 'Commerce & Management',
+                'title' => 'Administration des Affaires (BBA)',
+                'description' => 'Stratégie de communication, finance, management des opérations.',
+                'image' => null,
+                'courses' => [
+                    [
+                        'title' => 'Stratégie Marketing',
+                        'description' => 'Comprendre les marchés et les consommateurs.',
+                        'duration' => '20h',
+                        'lessons' => [
+                            ['title' => 'Les 4P du Marketing', 'content' => 'Produit, Prix, Place, Promotion...', 'order' => 1],
+                        ]
+                    ]
+                ]
+            ]
+        ];
+
+        foreach ($formations as $fData) {
+            $formation = \App\Models\Formation::create([
+                'domain_id' => $domainModels[$fData['domain']]->id,
+                'title' => $fData['title'],
+                'description' => $fData['description'],
+                'image' => $fData['image'],
+            ]);
+
+            foreach ($fData['courses'] as $cData) {
+                $course = \App\Models\Course::create([
+                    'formation_id' => $formation->id,
+                    'title' => $cData['title'],
+                    'description' => $cData['description'],
+                    'duration' => $cData['duration'],
+                ]);
+
+                foreach ($cData['lessons'] as $lData) {
+                    \App\Models\Lesson::create([
+                        'course_id' => $course->id,
+                        'title' => $lData['title'],
+                        'content' => $lData['content'],
+                        'order' => $lData['order'],
+                    ]);
+                }
+            }
+        }
     }
 }

@@ -20,4 +20,9 @@ class Domain extends Model
     {
         return $this->hasMany(OrientationResult::class, 'primary_domain_id');
     }
+
+    public function formations()
+    {
+        return $this->hasMany(Formation::class);
+    }
 }
