@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\QuestionController;
 use App\Http\Controllers\Api\OrientationController;
 use App\Http\Controllers\Api\AdminController;
 use App\Http\Controllers\Api\FormationController;
+use App\Http\Controllers\Api\AiController;
 
 Route::post('/register', [AuthController::class, 'register']);
 Route::post('/login', [AuthController::class, 'login']);
@@ -28,16 +29,13 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/orientation/results', [OrientationController::class, 'getResults']);
     Route::get('/orientation/results/latest', [OrientationController::class, 'getLatestResult']);
 
-    // Admin Routes (Add a custom middleware if role check is needed)
+    // Admin Resources
     Route::apiResource('domains', DomainController::class);
     Route::apiResource('questions', QuestionController::class);
+    Route::apiResource('formations', FormationController::class);
+    Route::get('/formations/domain/{domainId}', [FormationController::class, 'getByDomain']);
     
-    // Courses and Lessons Management
-    Route::apiResource('formations', \App\Http\Controllers\FormationController::class);
-    Route::apiResource('courses', \App\Http\Controllers\CourseController::class);
-    Route::apiResource('lessons', \App\Http\Controllers\LessonController::class);
-    
-    // For student/user view (if different from admin, maybe read-only routes? For now using apiResource)
-    Route::get('/formations/{formation}/courses', [\App\Http\Controllers\CourseController::class, 'byFormation']);
-    Route::get('/courses/{course}/lessons', [\App\Http\Controllers\LessonController::class, 'byCourse']);
+    // AI Generation
+    Route::post('/ai/generate-questions', [AiController::class, 'generateQuestions']);
+    Route::post('/ai/save-questions', [AiController::class, 'saveQuestions']);
 });
