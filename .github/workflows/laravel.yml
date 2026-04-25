@@ -1,0 +1,45 @@
+name: Laravel CI
+
+on:
+  push:
+    branches: [ "**" ]
+  pull_request:
+    branches: [ "**" ]
+  workflow_dispatch: # Permet de déclencher le pipeline manuellement
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Configuration de PHP
+      uses: shivammathur/setup-php@v2
+      with:
+        php-version: '8.2'
+        extensions: mbstring, dom, fileinfo, pdo_sqlite
+        coverage: none
+
+    - name: Copie du fichier .env
+      run: php -r "file_exists('.env') || copy('.env.example', '.env');"
+
+    - name: Installation des dépendances Composer
+      run: composer install -q --no-ansi --no-interaction --no-scripts --no-progress --prefer-dist
+
+    - name: Génération de la clé d'application
+      run: php artisan key:generate
+
+    - name: Permissions des dossiers
+      run: chmod -R 777 storage bootstrap/cache
+
+    - name: Création de la base de données SQLite pour les tests
+      run: |
+        mkdir -p database
+        touch database/database.sqlite
+
+    - name: Exécution des tests
+      env:
+        DB_CONNECTION: sqlite
+        DB_DATABASE: database/database.sqlite
+      run: php artisan test
