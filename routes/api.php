@@ -22,6 +22,10 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Admin routes
     Route::get('/admin/stats', [AdminController::class, 'getStats']);
+    Route::get('/admin/users', [AdminController::class, 'getUsers']);
+    Route::get('/admin/users/{id}/details', [AdminController::class, 'getUserDetails']);
+    Route::delete('/admin/users/{id}', [AdminController::class, 'deleteUser']);
+    Route::get('/admin/activities', [AdminController::class, 'getRecentActivities']);
 
     // Orientation Test
     Route::get('/orientation/questions', [OrientationController::class, 'getQuestions']);
@@ -38,4 +42,8 @@ Route::middleware('auth:sanctum')->group(function () {
     // AI Generation
     Route::post('/ai/generate-questions', [AiController::class, 'generateQuestions']);
     Route::post('/ai/save-questions', [AiController::class, 'saveQuestions']);
+
+    // Admin Settings
+    Route::get('/admin/settings', [\App\Http\Controllers\Api\AdminSettingController::class, 'index']);
+    Route::post('/admin/settings', [\App\Http\Controllers\Api\AdminSettingController::class, 'update']);
 });

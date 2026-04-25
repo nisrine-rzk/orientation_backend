@@ -11,8 +11,17 @@ class AiService
 
     public function __construct()
     {
-        // Best practice: use config() instead of env() directly
-        $this->apiKey = config('services.gemini.key');
+        // Try getting from database first, fallback to .env/config
+        $dbKey = null;
+        try {
+            if (\Illuminate\Support\Facades\Schema::hasTable('settings')) {
+                $dbKey = \App\Models\Setting::where('key', 'gemini_api_key')->value('value');
+            }
+        } catch (\Exception $e) {
+            // Ignore if DB isn't ready
+        }
+
+        $this->apiKey = $dbKey ?: config('services.gemini.key');
     }
 
     /**
