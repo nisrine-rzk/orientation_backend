@@ -20,6 +20,9 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Admin routes
     Route::get('/admin/stats', [AdminController::class, 'getStats']);
+    Route::get('/admin/users', [AdminController::class, 'getUsers']);
+    Route::put('/admin/users/{id}', [AdminController::class, 'updateUser']);
+    Route::delete('/admin/users/{id}', [AdminController::class, 'deleteUser']);
 
     // Orientation Test
     Route::get('/orientation/questions', [OrientationController::class, 'getQuestions']);
@@ -36,7 +39,26 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::apiResource('courses', \App\Http\Controllers\CourseController::class);
     Route::apiResource('lessons', \App\Http\Controllers\LessonController::class);
     
+    // Admin Quizzes
+    Route::apiResource('admin/quizzes', \App\Http\Controllers\Admin\QuizController::class);
+    Route::post('admin/quizzes/generate-ai', [\App\Http\Controllers\Admin\QuizController::class, 'generateAI']);
+    
+    // Admin Lessons
+    Route::post('admin/lessons/generate-ai', [\App\Http\Controllers\LessonController::class, 'generateAI']);
+    
+    // User Quizzes
+    Route::get('/formations/{formation}/quiz', [\App\Http\Controllers\QuizController::class, 'showByFormation']);
+    Route::post('/quizzes/{quiz}/submit', [\App\Http\Controllers\QuizController::class, 'submit']);
+    
     // For student/user view (if different from admin, maybe read-only routes? For now using apiResource)
     Route::get('/formations/{formation}/courses', [\App\Http\Controllers\CourseController::class, 'byFormation']);
     Route::get('/courses/{course}/lessons', [\App\Http\Controllers\LessonController::class, 'byCourse']);
+
+    // Progress Tracking
+    Route::post('/lessons/{lesson}/complete', [\App\Http\Controllers\LessonController::class, 'completeLesson']);
+    Route::get('/formations/{formation}/progress', [\App\Http\Controllers\LessonController::class, 'getProgress']);
+
+    // Certificates
+    Route::post('/formations/{formation}/certificate/generate', [\App\Http\Controllers\CertificateController::class, 'generate']);
+    Route::get('/certificates/{certificate}/download', [\App\Http\Controllers\CertificateController::class, 'download']);
 });
