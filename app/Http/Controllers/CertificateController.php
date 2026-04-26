@@ -11,6 +11,8 @@ use App\Models\UserQuizAnswer;
 use App\Models\Quiz;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Mail;
+use App\Mail\CertificateMail;
 
 class CertificateController extends Controller
 {
@@ -62,6 +64,16 @@ class CertificateController extends Controller
                 'issued_at' => now()
             ]
         );
+
+        // Send email if it was just created (first time generation)
+        if ($certificate->wasRecentlyCreated) {
+            try {
+                Mail::to($user->email)->send(new CertificateMail($certificate));
+            } catch (\Exception $e) {
+                \Log::error('Erreur lors de l\'envoi de l\'email de certificat : ' . $e->getMessage());
+                // On continue quand même, le certificat a été créé.
+            }
+        }
 
         return response()->json([
             'message' => 'Certificat prêt pour le téléchargement',
