@@ -103,36 +103,17 @@ class AiController extends Controller
             $languages = ['fr', 'ar', 'en'];
 
             foreach ($request->questions as $qData) {
-                // Prepare translations
-                $qTextTranslations = [];
-                foreach ($languages as $l) {
-                    if ($l === $lang) {
-                        $qTextTranslations[$l] = $qData['text'];
-                    } else {
-                        $qTextTranslations[$l] = $this->aiService->translateText($qData['text'], $l);
-                    }
-                }
-
-                // Create the question
+                // The question text is already an array of translations from the AI
                 $question = OrientationQuestion::create([
-                    'question_text' => $qTextTranslations
+                    'question_text' => $qData['text']
                 ]);
 
                 // Create options for this question
                 foreach ($qData['options'] as $oData) {
                     if (isset($oData['domain_id'])) {
-                        $oTextTranslations = [];
-                        foreach ($languages as $l) {
-                            if ($l === $lang) {
-                                $oTextTranslations[$l] = $oData['text'];
-                            } else {
-                                $oTextTranslations[$l] = $this->aiService->translateText($oData['text'], $l);
-                            }
-                        }
-
                         OrientationOption::create([
                             'orientation_question_id' => $question->id,
-                            'option_text' => $oTextTranslations,
+                            'option_text' => $oData['text'], // Already an array
                             'domain_id' => $oData['domain_id'],
                             'points' => 5
                         ]);

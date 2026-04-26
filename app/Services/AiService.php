@@ -11,6 +11,11 @@ class AiService
 
     public function __construct()
     {
+        $this->refreshKey();
+    }
+
+    public function refreshKey()
+    {
         // Try getting from database first, fallback to .env/config
         $dbKey = null;
         try {
@@ -22,6 +27,76 @@ class AiService
         }
 
         $this->apiKey = $dbKey ?: config('services.gemini.key');
+        return $this->apiKey;
+    }
+
+    /**
+     * Internal method to call Gemini API with model fallback and error handling.
+     */
+    public function generateContent($prompt, $timeout = 60)
+    {
+        set_time_limit(300); // Increase PHP execution time to 5 minutes
+        $this->refreshKey(); // Ensure we have the latest key from DB
+        
+        if (!$this->apiKey) {
+            throw new \Exception('Clé API Gemini manquante. Veuillez la configurer dans les Paramètres Généraux.');
+        }
+
+        $configs = [
+            ['model' => 'models/gemini-2.5-flash', 'ver' => 'v1beta'],
+            ['model' => 'models/gemini-2.0-flash', 'ver' => 'v1beta'],
+            ['model' => 'models/gemini-1.5-flash', 'ver' => 'v1beta'],
+        ];
+
+        $lastError = '';
+        foreach ($configs as $cfg) {
+            $model = $cfg['model'];
+            $ver = $cfg['ver'];
+            $attempts = 0;
+            $maxAttempts = 2;
+            
+            while ($attempts < $maxAttempts) {
+                try {
+                    $url = "https://generativelanguage.googleapis.com/$ver/$model:generateContent?key=" . $this->apiKey;
+                    
+                    \Illuminate\Support\Facades\Log::info("AiService: Requesting $model via $ver (Attempt " . ($attempts + 1) . ")");
+
+                    $response = Http::withoutVerifying()
+                        ->timeout($timeout)
+                        ->post($url, [
+                            'contents' => [['parts' => [['text' => $prompt]]]]
+                        ]);
+
+                    if ($response->successful()) {
+                        $raw = $response->json();
+                        $text = $raw['candidates'][0]['content']['parts'][0]['text'] ?? '';
+                        if ($text) return $text;
+                    }
+
+                    $status = $response->status();
+                    $body = $response->body();
+                    $lastError = "API Error ($status): $body";
+                    \Illuminate\Support\Facades\Log::warning("AiService: Error with $model ($ver): $lastError");
+
+                    if ($status === 429) {
+                        $attempts++;
+                        if ($attempts < $maxAttempts) {
+                            \Illuminate\Support\Facades\Log::info("AiService: Quota exceeded, sleeping 5s...");
+                            sleep(5);
+                            continue;
+                        }
+                    }
+                    
+                    break;
+                } catch (\Exception $e) {
+                    $lastError = $e->getMessage();
+                    \Illuminate\Support\Facades\Log::error("AiService Exception: " . $e->getMessage());
+                    break;
+                }
+            }
+        }
+
+        throw new \Exception("La génération par l'IA a échoué sur tous les modèles. Erreur : $lastError");
     }
 
     /**
@@ -29,52 +104,37 @@ class AiService
      */
     public function generateTestQuestions($domainNames, $count = 5, $language = 'fr')
     {
-        if (!$this->apiKey) {
-            throw new \Exception('Clé API Gemini manquante. Veuillez la configurer dans les Paramètres Généraux pour générer du contenu avec l\'IA.');
-        }
         if (empty($domainNames)) {
             Log::error("AiService: Missing domains");
             return [];
         }
 
-        $langMap = ['fr' => 'Français', 'ar' => 'Arabe', 'en' => 'Anglais'];
-        $langStr = $langMap[$language] ?? 'Français';
-
         $domainsStr = implode(', ', $domainNames);
         $prompt = "Génère un tableau JSON de {$count} questions pour un test d'orientation. 
-        IMPORTANT : Le texte de la question et les options DOIVENT être en $langStr.
+        Pour CHAQUE question et CHAQUE option, fournis les traductions en Français, Arabe et Anglais.
         Domaines possibles : {$domainsStr}. 
-        Format: [{\"text\": \"Q?\", \"options\": [{\"text\": \"R\", \"domain_name\": \"Domain Name from provided list\"}]}]
-        Réponds uniquement en JSON sans texte autour.";
+        Format attendu (JSON uniquement) :
+        [
+            {
+                \"text\": {\"fr\": \"...\", \"ar\": \"...\", \"en\": \"...\"},
+                \"options\": [
+                    {\"text\": {\"fr\": \"...\", \"ar\": \"...\", \"en\": \"...\"}, \"domain_name\": \"Nom du domaine\"}
+                ]
+            }
+        ]";
 
         try {
-            // Using gemini-flash-latest which is confirmed available for this key
-            $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=" . $this->apiKey;
-            
-            $response = Http::timeout(30)->post($url, [
-                'contents' => [
-                    ['parts' => [['text' => $prompt]]]
-                ]
-            ]);
-
-            if ($response->successful()) {
-                $raw = $response->json();
-                if (isset($raw['candidates'][0]['content']['parts'][0]['text'])) {
-                    $text = $raw['candidates'][0]['content']['parts'][0]['text'];
-                    $start = strpos($text, '[');
-                    $end = strrpos($text, ']');
-                    if ($start !== false && $end !== false) {
-                        $json = substr($text, $start, $end - $start + 1);
-                        return json_decode($json, true) ?: [];
-                    }
-                }
+            $text = $this->generateContent($prompt, 90);
+            $start = strpos($text, '[');
+            $end = strrpos($text, ']');
+            if ($start !== false && $end !== false) {
+                $json = substr($text, $start, $end - $start + 1);
+                return json_decode($json, true) ?: [];
             }
-            
-            Log::error("Gemini Failure (" . $response->status() . "): " . $response->body());
             return [];
         } catch (\Exception $e) {
-            Log::error("AiService Fatal: " . $e->getMessage());
-            return [];
+            Log::error("AiService generateTestQuestions Error: " . $e->getMessage());
+            throw $e;
         }
     }
 
@@ -96,17 +156,8 @@ class AiService
             Texte à traduire : \"$text\"";
 
             try {
-                $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=" . $this->apiKey;
-                $response = Http::timeout(30)->post($url, [
-                    'contents' => [['parts' => [['text' => $prompt]]]]
-                ]);
-
-                if ($response->successful()) {
-                    $raw = $response->json();
-                    $translated = trim($raw['candidates'][0]['content']['parts'][0]['text'] ?? '');
-                    if ($translated) return $translated;
-                }
-                Log::error("Gemini Failure (" . $response->status() . "): " . $response->body());
+                $translated = $this->generateContent($prompt, 30);
+                if ($translated) return trim($translated);
             } catch (\Exception $e) {
                 Log::error("AiService Translation Error: " . $e->getMessage());
             }
@@ -147,7 +198,7 @@ class AiService
                 $encodedText = urlencode(mb_substr($text, 0, 500)); // MyMemory has a 500 char limit per request
                 $url = "https://api.mymemory.translated.net/get?q={$encodedText}&langpair={$langpair}";
 
-                $response = Http::timeout(15)->get($url);
+                $response = Http::withoutVerifying()->timeout(15)->get($url);
 
                 if ($response->successful()) {
                     $data = $response->json();
@@ -163,7 +214,7 @@ class AiService
                             array_shift($chunks); // remove first chunk (already translated)
                             foreach ($chunks as $chunk) {
                                 $enc = urlencode($chunk);
-                                $r = Http::timeout(15)->get("https://api.mymemory.translated.net/get?q={$enc}&langpair={$langpair}");
+                                $r = Http::withoutVerifying()->timeout(15)->get("https://api.mymemory.translated.net/get?q={$enc}&langpair={$langpair}");
                                 if ($r->successful()) {
                                     $d = $r->json();
                                     $t = $d['responseData']['translatedText'] ?? $chunk;
@@ -216,20 +267,12 @@ class AiService
         Données : " . json_encode($questionData);
 
         try {
-            $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=" . $this->apiKey;
-            $response = Http::timeout(30)->post($url, [
-                'contents' => [['parts' => [['text' => $prompt]]]]
-            ]);
-
-            if ($response->successful()) {
-                $raw = $response->json();
-                $text = $raw['candidates'][0]['content']['parts'][0]['text'] ?? '';
-                $start = strpos($text, '{');
-                $end = strrpos($text, '}');
-                if ($start !== false && $end !== false) {
-                    $json = substr($text, $start, $end - $start + 1);
-                    return json_decode($json, true);
-                }
+            $text = $this->generateContent($prompt);
+            $start = strpos($text, '{');
+            $end = strrpos($text, '}');
+            if ($start !== false && $end !== false) {
+                $json = substr($text, $start, $end - $start + 1);
+                return json_decode($json, true);
             }
             return null;
         } catch (\Exception $e) {
@@ -245,6 +288,7 @@ class AiService
     public function translateQuiz(array $quizData, $targetLanguage)
     {
         // If Gemini key available, try bulk translation
+        $this->refreshKey();
         if ($this->apiKey) {
             $langMap = ['fr' => 'Français', 'ar' => 'Arabe', 'en' => 'Anglais'];
             $targetLangStr = $langMap[$targetLanguage] ?? 'Français';
@@ -266,21 +310,13 @@ class AiService
             Données : " . json_encode($quizData);
 
             try {
-                $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=" . $this->apiKey;
-                $response = Http::timeout(45)->post($url, [
-                    'contents' => [['parts' => [['text' => $prompt]]]]
-                ]);
-
-                if ($response->successful()) {
-                    $raw = $response->json();
-                    $text = $raw['candidates'][0]['content']['parts'][0]['text'] ?? '';
-                    $start = strpos($text, '{');
-                    $end = strrpos($text, '}');
-                    if ($start !== false && $end !== false) {
-                        $json = substr($text, $start, $end - $start + 1);
-                        $decoded = json_decode($json, true);
-                        if ($decoded) return $decoded;
-                    }
+                $text = $this->generateContent($prompt, 60);
+                $start = strpos($text, '{');
+                $end = strrpos($text, '}');
+                if ($start !== false && $end !== false) {
+                    $json = substr($text, $start, $end - $start + 1);
+                    $decoded = json_decode($json, true);
+                    if ($decoded) return $decoded;
                 }
             } catch (\Exception $e) {
                 Log::error("AiService Quiz Translation Error: " . $e->getMessage());

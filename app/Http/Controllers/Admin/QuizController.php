@@ -209,124 +209,77 @@ class QuizController extends Controller
     public function generateAI(Request $request)
     {
         $request->validate([
-            'title' => 'required|string',
-            'description' => 'nullable|string',
+            'title' => 'required', // Can be string or array (JSON translation)
+            'description' => 'nullable',
             'question_count' => 'nullable|integer|min:1|max:50',
-            'language' => 'nullable|in:fr,ar,en'
+            'language' => 'nullable'
         ]);
 
-        $title = $request->title;
-        $description = $request->description;
-        $questionCount = $request->input('question_count', 5);
         $language = $request->input('language', 'fr');
-        $apiKey = config('services.gemini.key');
-
-        if (!$apiKey) {
-            return response()->json(['message' => 'Gemini API Key non configurée.'], 500);
+        // Normalize language (e.g. fr-FR -> fr)
+        if (strlen($language) > 2) {
+            $language = substr($language, 0, 2);
+        }
+        if (!in_array($language, ['fr', 'ar', 'en'])) {
+            $language = 'fr';
         }
 
-        $langMap = ['fr' => 'Français', 'ar' => 'Arabe', 'en' => 'Anglais'];
-        $langStr = $langMap[$language];
+        // Extract string if it's a translation object
+        $title = $request->title;
+        if (is_array($title)) {
+            $title = $title[$language] ?? $title['fr'] ?? $title['en'] ?? array_values($title)[0] ?? '';
+        }
+
+        $description = $request->description;
+        if (is_array($description)) {
+            $description = $description[$language] ?? $description['fr'] ?? $description['en'] ?? array_values($description)[0] ?? '';
+        }
+
+        $questionCount = $request->input('question_count', 5);
+        
+        $aiService = new \App\Services\AiService();
 
         $prompt = "Génère un quiz de $questionCount questions à choix multiples (QCM) pour une formation intitulée \"$title\". 
         Description de la formation: \"$description\".
-        ATTENTION EXTRÊME : Le texte de toutes les questions et réponses DOIT être RIGOUREUSEMENT rédigé en langue : $langStr.
         
+        Pour CHAQUE question et CHAQUE réponse, fournis les traductions en Français, Arabe et Anglais.
         Chaque question doit avoir exactement 4 options de réponse, dont une seule est correcte.
-        Retourne UNIQUEMENT un objet JSON pur (pas de texte avant ou après, pas de blocs de code markdown) au format suivant:
+        Retourne UNIQUEMENT un objet JSON pur au format suivant:
         {
             \"questions\": [
                 {
-                    \"question_text\": \"Texte de la question\",
+                    \"question_text\": {\"fr\": \"...\", \"ar\": \"...\", \"en\": \"...\"},
                     \"answers\": [
-                        {\"answer_text\": \"Réponse 1\", \"is_correct\": true},
-                        {\"answer_text\": \"Réponse 2\", \"is_correct\": false},
-                        {\"answer_text\": \"Réponse 3\", \"is_correct\": false},
-                        {\"answer_text\": \"Réponse 4\", \"is_correct\": false}
+                        {\"answer_text\": {\"fr\": \"...\", \"ar\": \"...\", \"en\": \"...\"}, \"is_correct\": true},
+                        {\"answer_text\": {\"fr\": \"...\", \"ar\": \"...\", \"en\": \"...\"}, \"is_correct\": false},
+                        {\"answer_text\": {\"fr\": \"...\", \"ar\": \"...\", \"en\": \"...\"}, \"is_correct\": false},
+                        {\"answer_text\": {\"fr\": \"...\", \"ar\": \"...\", \"en\": \"...\"}, \"is_correct\": false}
                     ]
                 }
             ]
         }";
 
-        // List of models to try in order of preference
-        $models = [
-            'models/gemini-2.5-flash',
-            'models/gemini-2.0-flash',
-            'models/gemini-2.5-pro',
-        ];
+        try {
+            $textResponse = $aiService->generateContent($prompt, 120);
 
-        $lastError = '';
-
-        foreach ($models as $model) {
-            $maxRetries = 2;
-            for ($attempt = 1; $attempt <= $maxRetries; $attempt++) {
-                try {
-                    $response = \Illuminate\Support\Facades\Http::withoutVerifying()
-                        ->timeout(30)
-                        ->post("https://generativelanguage.googleapis.com/v1beta/$model:generateContent?key=$apiKey", [
-                        'contents' => [
-                            [
-                                'parts' => [
-                                    ['text' => $prompt]
-                                ]
-                            ]
-                        ]
-                    ]);
-
-                    $statusCode = $response->status();
-
-                    // Rate limit or quota exhausted — skip to next model
-                    if ($statusCode === 429) {
-                        $lastError = "Quota dépassé pour $model";
-                        \Illuminate\Support\Facades\Log::warning("Quota exceeded for $model, trying next.");
-                        break; // break retry loop, try next model
-                    }
-
-                    // Temporary overload — retry after a pause
-                    if ($statusCode === 503) {
-                        $lastError = "Modèle $model surchargé (503)";
-                        if ($attempt < $maxRetries) {
-                            sleep(3);
-                            continue; // retry
-                        }
-                        break; // give up on this model
-                    }
-
-                    if ($response->failed()) {
-                        $lastError = "Echec API pour $model: " . $response->body();
-                        break;
-                    }
-
-                    $data = $response->json();
-                    $textResponse = $data['candidates'][0]['content']['parts'][0]['text'] ?? '';
-
-                    // Extract JSON from potential markdown code blocks or surrounding text
-                    if (preg_match('/\{.*\}/s', $textResponse, $matches)) {
-                        $textResponse = $matches[0];
-                    }
-
-                    $quizData = json_decode(trim($textResponse), true);
-
-                    if (!$quizData || !isset($quizData['questions'])) {
-                        $lastError = "Format invalide de $model: " . $textResponse;
-                        break;
-                    }
-
-                    \Illuminate\Support\Facades\Log::info("AI quiz generated successfully using $model");
-                    return response()->json($quizData);
-
-                } catch (\Exception $e) {
-                    $lastError = $e->getMessage();
-                    \Illuminate\Support\Facades\Log::warning("Exception with $model (attempt $attempt): " . $e->getMessage());
-                    if ($attempt < $maxRetries) sleep(2);
-                }
+            if (preg_match('/\{.*\}/s', $textResponse, $matches)) {
+                $textResponse = $matches[0];
             }
-        }
 
-        \Illuminate\Support\Facades\Log::error('AI Generation Error (all models failed): ' . $lastError);
-        return response()->json([
-            'message' => 'Erreur lors de la génération par l\'IA. Tous les modèles sont indisponibles.',
-            'error' => $lastError
-        ], 500);
+            $quizData = json_decode(trim($textResponse), true);
+
+            if (!$quizData || !isset($quizData['questions'])) {
+                throw new \Exception("Format JSON invalide reçu de l'IA.");
+            }
+
+            return response()->json($quizData);
+
+        } catch (\Exception $e) {
+            \Illuminate\Support\Facades\Log::error('AI Quiz Generation Error: ' . $e->getMessage());
+            return response()->json([
+                'message' => 'Erreur lors de la génération par l\'IA.',
+                'error' => $e->getMessage()
+            ], 500);
+        }
     }
 }
