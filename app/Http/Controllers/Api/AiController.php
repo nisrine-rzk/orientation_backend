@@ -93,7 +93,7 @@ class AiController extends Controller
         // Flexible validation to avoid 422
         $request->validate([
             'questions' => 'required|array',
-            'questions.*.text' => 'required|string',
+            'questions.*.text' => 'required',
         ]);
 
         DB::beginTransaction();
