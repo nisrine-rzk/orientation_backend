@@ -74,5 +74,6 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Certificates
     Route::post('/formations/{formation}/certificate/generate', [\App\Http\Controllers\CertificateController::class, 'generate']);
-    Route::get('/certificates/{certificate}/download', [\App\Http\Controllers\CertificateController::class, 'download']);
 });
+
+Route::get('/certificates/{certificate}/download', [\App\Http\Controllers\CertificateController::class, 'download']);

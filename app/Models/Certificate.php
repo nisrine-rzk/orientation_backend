@@ -7,6 +7,10 @@ use Illuminate\Database\Eloquent\Model;
 class Certificate extends Model
 {
     protected $fillable = ['user_id', 'formation_id', 'certificate_number', 'issued_at'];
+    
+    protected $casts = [
+        'issued_at' => 'datetime',
+    ];
 
     public function user()
     {

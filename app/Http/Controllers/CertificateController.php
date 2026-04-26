@@ -65,25 +65,50 @@ class CertificateController extends Controller
             ]
         );
 
-        // Send email if it was just created (first time generation)
-        if ($certificate->wasRecentlyCreated) {
-            try {
-                Mail::to($user->email)->send(new CertificateMail($certificate));
-            } catch (\Exception $e) {
-                \Log::error('Erreur lors de l\'envoi de l\'email de certificat : ' . $e->getMessage());
-                // On continue quand même, le certificat a été créé.
-            }
+        // Send email automatically
+        try {
+            // Note: In production, ensure MAIL_MAILER is set to smtp, mailgun, etc. in .env
+            Mail::to($user->email)->send(new CertificateMail($certificate));
+        } catch (\Exception $e) {
+            \Log::error('Erreur lors de l\'envoi de l\'email de certificat : ' . $e->getMessage());
+        }
+
+        $token = $request->bearerToken();
+        $downloadUrl = url("/api/certificates/{$certificate->id}/download");
+        if ($token) {
+            $downloadUrl .= "?token={$token}";
         }
 
         return response()->json([
-            'message' => 'Certificat prêt pour le téléchargement',
-            'certificate' => $certificate
+            'message' => 'Certificat généré avec succès et envoyé par email.',
+            'certificate' => $certificate,
+            'download_url' => $downloadUrl
         ]);
     }
 
-    public function download($id)
+    public function download(Request $request, $id)
     {
+        $user = $request->user();
+
+        // If not authenticated via header, check for token in query string (common for browser download links)
+        if (!$user && $request->has('token')) {
+            $tokenStr = $request->query('token');
+            $accessToken = \Laravel\Sanctum\PersonalAccessToken::findToken($tokenStr);
+            if ($accessToken && $accessToken->tokenable) {
+                $user = $accessToken->tokenable;
+            }
+        }
+
+        if (!$user) {
+            return response()->json(['message' => 'Unauthenticated.'], 401);
+        }
+
         $certificate = Certificate::with(['user', 'formation'])->findOrFail($id);
+
+        // Security check: Only the owner or an admin can download the certificate
+        if ($certificate->user_id !== $user->id && $user->role !== 'admin') {
+            return response()->json(['message' => 'Unauthorized.'], 403);
+        }
 
         $data = [
             'user_name' => $certificate->user->name,

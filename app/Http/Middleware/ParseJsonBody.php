@@ -10,6 +10,8 @@ class ParseJsonBody
 {
     public function handle(Request $request, Closure $next): Response
     {
+        $request->headers->set('Accept', 'application/json');
+
         if ($request->isJson() || $request->getContentTypeFormat() === 'json') {
             $content = $request->getContent();
             if (!empty($content)) {
