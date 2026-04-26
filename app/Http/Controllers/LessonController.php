@@ -152,7 +152,7 @@ class LessonController extends Controller
         $request->validate([
             'course_id' => 'required|exists:courses,id',
             'lesson_count' => 'nullable|integer|min:1|max:20',
-            'language' => 'nullable|in:fr,ar,en'
+            'language' => 'nullable'
         ]);
 
         $course = \App\Models\Course::with('formation')->findOrFail($request->course_id);
@@ -160,64 +160,55 @@ class LessonController extends Controller
         $aiService = new \App\Services\AiService();
         $sourceLang = $request->input('language', 'fr');
 
-        $langMap = ['fr' => 'Français', 'ar' => 'Arabe', 'en' => 'Anglais'];
-        $langStr = $langMap[$sourceLang];
-
-        $prompt = "Génère $lessonCount leçons pour un cours intitulé \"{$course->title['fr'] ?? $course->title}\".
-        Réponds UNIQUEMENT en JSON.
-        Format: {\"lessons\": [{\"title\": \"...\", \"content\": \"...\"}]}
-        Langue demandée pour le JSON : $langStr";
-
-        // Logic here should ideally call a method in AiService that returns multiple lessons and then we translate them
-        // For simplicity, we'll use the existing logic but adapted to JSON
-        // Actually, I'll simplify the generateAI to just create one language and then we use AiService to translate
-
-        $apiKey = config('services.gemini.key') ?: \App\Models\Setting::where('key', 'gemini_api_key')->value('value');
-        if (!$apiKey) return response()->json(['message' => 'API Key not configured'], 500);
-
-        try {
-            $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=$apiKey";
-            $response = \Illuminate\Support\Facades\Http::post($url, [
-                'contents' => [['parts' => [['text' => $prompt]]]]
-            ]);
-
-            if ($response->successful()) {
-                $raw = $response->json();
-                $text = $raw['candidates'][0]['content']['parts'][0]['text'] ?? '';
-                if (preg_match('/\{.*\}/s', $text, $matches)) {
-                    $data = json_decode($matches[0], true);
-                    if (isset($data['lessons'])) {
-                        $order = Lesson::where('course_id', $course->id)->max('order') ?? 0;
-                        foreach ($data['lessons'] as $lData) {
-                            $order++;
-                            
-                            $titleTrans = [];
-                            $contentTrans = [];
-                            foreach (['fr', 'ar', 'en'] as $lang) {
-                                if ($lang === $sourceLang) {
-                                    $titleTrans[$lang] = $lData['title'];
-                                    $contentTrans[$lang] = $lData['content'];
-                                } else {
-                                    $titleTrans[$lang] = $aiService->translateText($lData['title'], $lang);
-                                    $contentTrans[$lang] = $aiService->translateText($lData['content'], $lang);
-                                }
-                            }
-
-                            Lesson::create([
-                                'course_id' => $course->id,
-                                'title' => $titleTrans,
-                                'content' => $contentTrans,
-                                'order' => $order
-                            ]);
-                        }
-                        return response()->json(['message' => 'Leçons générées avec succès']);
-                    }
-                }
-            }
-        } catch (\Exception $e) {
-            return response()->json(['message' => $e->getMessage()], 500);
+        // Normalize language (e.g. fr-FR -> fr)
+        if (strlen($sourceLang) > 2) {
+            $sourceLang = substr($sourceLang, 0, 2);
+        }
+        if (!in_array($sourceLang, ['fr', 'ar', 'en'])) {
+            $sourceLang = 'fr';
         }
 
-        return response()->json(['message' => 'Echec de la génération'], 500);
+        $langMap = ['fr' => 'Français', 'ar' => 'Arabe', 'en' => 'Anglais'];
+        $langStr = $langMap[$sourceLang] ?? 'Français';
+
+        $courseTitle = is_array($course->title) ? ($course->title['fr'] ?? $course->title['en'] ?? array_values($course->title)[0]) : $course->title;
+
+        $prompt = "Génère $lessonCount leçons pour un cours intitulé \"$courseTitle\".
+        Pour chaque leçon, fournis le titre et le contenu traduit en Français, Arabe et Anglais.
+        Réponds UNIQUEMENT en JSON pur, sans texte autour.
+        Format attendu :
+        {
+            \"lessons\": [
+                {
+                    \"title\": {\"fr\": \"...\", \"ar\": \"...\", \"en\": \"...\"},
+                    \"content\": {\"fr\": \"...\", \"ar\": \"...\", \"en\": \"...\"}
+                }
+            ]
+        }";
+
+        try {
+            $text = $aiService->generateContent($prompt, 90);
+
+            if (preg_match('/\{.*\}/s', $text, $matches)) {
+                $data = json_decode($matches[0], true);
+                if (isset($data['lessons'])) {
+                    $order = Lesson::where('course_id', $course->id)->max('order') ?? 0;
+                    foreach ($data['lessons'] as $lData) {
+                        $order++;
+                        Lesson::create([
+                            'course_id' => $course->id,
+                            'title' => $lData['title'],
+                            'content' => $lData['content'],
+                            'order' => $order
+                        ]);
+                    }
+                    return response()->json(['message' => 'Leçons générées avec succès']);
+                }
+            }
+            throw new \Exception("Format JSON invalide reçu de l'IA.");
+        } catch (\Exception $e) {
+            \Illuminate\Support\Facades\Log::error('AI Lesson Generation Error: ' . $e->getMessage());
+            return response()->json(['message' => $e->getMessage()], 500);
+        }
     }
 }
