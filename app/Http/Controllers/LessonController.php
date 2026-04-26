@@ -20,9 +20,34 @@ class LessonController extends Controller
             'content' => 'nullable|string',
             'video_url' => 'nullable|string',
             'order' => 'integer',
+            'language' => 'required|in:fr,ar,en', // Source lang
         ]);
         
-        $lesson = Lesson::create($validated);
+        $sourceLang = $validated['language'];
+        $aiService = new \App\Services\AiService();
+        $languages = ['fr', 'ar', 'en'];
+
+        $titleTranslations = [];
+        $contentTranslations = [];
+
+        foreach ($languages as $lang) {
+            if ($lang === $sourceLang) {
+                $titleTranslations[$lang] = $validated['title'];
+                $contentTranslations[$lang] = $validated['content'] ?? '';
+            } else {
+                $titleTranslations[$lang] = $aiService->translateText($validated['title'], $lang);
+                $contentTranslations[$lang] = $aiService->translateText($validated['content'] ?? '', $lang);
+            }
+        }
+
+        $lesson = Lesson::create([
+            'course_id' => $validated['course_id'],
+            'title' => $titleTranslations,
+            'content' => $contentTranslations,
+            'video_url' => $validated['video_url'] ?? null,
+            'order' => $validated['order'] ?? 0,
+        ]);
+
         return response()->json($lesson, 201);
     }
 
@@ -39,9 +64,34 @@ class LessonController extends Controller
             'content' => 'nullable|string',
             'video_url' => 'nullable|string',
             'order' => 'integer',
+            'language' => 'required|in:fr,ar,en', // Source lang
         ]);
         
-        $lesson->update($validated);
+        $sourceLang = $validated['language'];
+        $aiService = new \App\Services\AiService();
+        $languages = ['fr', 'ar', 'en'];
+
+        $titleTranslations = [];
+        $contentTranslations = [];
+
+        foreach ($languages as $lang) {
+            if ($lang === $sourceLang) {
+                $titleTranslations[$lang] = $validated['title'];
+                $contentTranslations[$lang] = $validated['content'] ?? '';
+            } else {
+                $titleTranslations[$lang] = $aiService->translateText($validated['title'], $lang);
+                $contentTranslations[$lang] = $aiService->translateText($validated['content'] ?? '', $lang);
+            }
+        }
+
+        $lesson->update([
+            'course_id' => $validated['course_id'],
+            'title' => $titleTranslations,
+            'content' => $contentTranslations,
+            'video_url' => $validated['video_url'] ?? $lesson->video_url,
+            'order' => $validated['order'] ?? $lesson->order,
+        ]);
+
         return response()->json($lesson);
     }
 
@@ -51,9 +101,10 @@ class LessonController extends Controller
         return response()->json(['message' => 'Deleted successfully']);
     }
 
-    public function byCourse($courseId)
+    public function byCourse(Request $request, $courseId)
     {
-        $lessons = Lesson::where('course_id', $courseId)->orderBy('order')->get();
+        $lessons = Lesson::where('course_id', $courseId)
+            ->orderBy('order')->get();
         return response()->json($lessons);
     }
 
@@ -100,114 +151,73 @@ class LessonController extends Controller
     {
         $request->validate([
             'course_id' => 'required|exists:courses,id',
-            'lesson_count' => 'nullable|integer|min:1|max:20'
+            'lesson_count' => 'nullable|integer|min:1|max:20',
+            'language' => 'nullable|in:fr,ar,en'
         ]);
 
-        $course = \App\Models\Course::findOrFail($request->course_id);
+        $course = \App\Models\Course::with('formation')->findOrFail($request->course_id);
         $lessonCount = $request->input('lesson_count', 3);
-        $apiKey = config('services.gemini.key');
+        $aiService = new \App\Services\AiService();
+        $sourceLang = $request->input('language', 'fr');
 
-        if (!$apiKey) {
-            return response()->json(['message' => 'Gemini API Key non configurée.'], 500);
-        }
+        $langMap = ['fr' => 'Français', 'ar' => 'Arabe', 'en' => 'Anglais'];
+        $langStr = $langMap[$sourceLang];
 
-        $prompt = "Génère $lessonCount leçons pour un cours intitulé \"{$course->title}\". Description du cours: \"{$course->description}\".
-        Retourne UNIQUEMENT un objet JSON pur contenant un tableau 'lessons' avec pour chaque leçon 'title' (string) et 'content' (string formaté en Markdown, assez détaillé).
-        Ne génère pas de champs pour les vidéos.
-        Format attendu:
-        {
-            \"lessons\": [
-                {
-                    \"title\": \"Titre de la leçon\",
-                    \"content\": \"Contenu détaillé de la leçon...\"
-                }
-            ]
-        }";
+        $prompt = "Génère $lessonCount leçons pour un cours intitulé \"{$course->title['fr'] ?? $course->title}\".
+        Réponds UNIQUEMENT en JSON.
+        Format: {\"lessons\": [{\"title\": \"...\", \"content\": \"...\"}]}
+        Langue demandée pour le JSON : $langStr";
 
-        $models = [
-            'models/gemini-2.5-flash',
-            'models/gemini-2.0-flash',
-            'models/gemini-2.5-pro',
-        ];
+        // Logic here should ideally call a method in AiService that returns multiple lessons and then we translate them
+        // For simplicity, we'll use the existing logic but adapted to JSON
+        // Actually, I'll simplify the generateAI to just create one language and then we use AiService to translate
 
-        $lastError = '';
+        $apiKey = config('services.gemini.key') ?: \App\Models\Setting::where('key', 'gemini_api_key')->value('value');
+        if (!$apiKey) return response()->json(['message' => 'API Key not configured'], 500);
 
-        foreach ($models as $model) {
-            $maxRetries = 2;
-            for ($attempt = 1; $attempt <= $maxRetries; $attempt++) {
-                try {
-                    $response = \Illuminate\Support\Facades\Http::withoutVerifying()
-                        ->timeout(30)
-                        ->post("https://generativelanguage.googleapis.com/v1beta/$model:generateContent?key=$apiKey", [
-                        'contents' => [
-                            [
-                                'parts' => [
-                                    ['text' => $prompt]
-                                ]
-                            ]
-                        ]
-                    ]);
+        try {
+            $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=$apiKey";
+            $response = \Illuminate\Support\Facades\Http::post($url, [
+                'contents' => [['parts' => [['text' => $prompt]]]]
+            ]);
 
-                    $statusCode = $response->status();
+            if ($response->successful()) {
+                $raw = $response->json();
+                $text = $raw['candidates'][0]['content']['parts'][0]['text'] ?? '';
+                if (preg_match('/\{.*\}/s', $text, $matches)) {
+                    $data = json_decode($matches[0], true);
+                    if (isset($data['lessons'])) {
+                        $order = Lesson::where('course_id', $course->id)->max('order') ?? 0;
+                        foreach ($data['lessons'] as $lData) {
+                            $order++;
+                            
+                            $titleTrans = [];
+                            $contentTrans = [];
+                            foreach (['fr', 'ar', 'en'] as $lang) {
+                                if ($lang === $sourceLang) {
+                                    $titleTrans[$lang] = $lData['title'];
+                                    $contentTrans[$lang] = $lData['content'];
+                                } else {
+                                    $titleTrans[$lang] = $aiService->translateText($lData['title'], $lang);
+                                    $contentTrans[$lang] = $aiService->translateText($lData['content'], $lang);
+                                }
+                            }
 
-                    if ($statusCode === 429) {
-                        $lastError = "Quota dépassé pour $model";
-                        break;
-                    }
-
-                    if ($statusCode === 503) {
-                        $lastError = "Modèle $model surchargé (503)";
-                        if ($attempt < $maxRetries) {
-                            sleep(3);
-                            continue;
+                            Lesson::create([
+                                'course_id' => $course->id,
+                                'title' => $titleTrans,
+                                'content' => $contentTrans,
+                                'order' => $order
+                            ]);
                         }
-                        break;
+                        return response()->json(['message' => 'Leçons générées avec succès']);
                     }
-
-                    if ($response->failed()) {
-                        $lastError = "Echec API pour $model: " . $response->body();
-                        break;
-                    }
-
-                    $data = $response->json();
-                    $textResponse = $data['candidates'][0]['content']['parts'][0]['text'] ?? '';
-
-                    if (preg_match('/\{.*\}/s', $textResponse, $matches)) {
-                        $textResponse = $matches[0];
-                    }
-
-                    $lessonsData = json_decode(trim($textResponse), true);
-
-                    if (!$lessonsData || !isset($lessonsData['lessons'])) {
-                        $lastError = "Format invalide de $model: " . $textResponse;
-                        break;
-                    }
-
-                    $order = \App\Models\Lesson::where('course_id', $course->id)->max('order') ?? 0;
-
-                    foreach ($lessonsData['lessons'] as $lData) {
-                        $order++;
-                        \App\Models\Lesson::create([
-                            'course_id' => $course->id,
-                            'title' => $lData['title'],
-                            'content' => $lData['content'],
-                            'video_url' => null,
-                            'order' => $order
-                        ]);
-                    }
-
-                    return response()->json(['message' => 'Leçons générées avec succès']);
-
-                } catch (\Exception $e) {
-                    $lastError = $e->getMessage();
-                    if ($attempt < $maxRetries) sleep(2);
                 }
             }
+        } catch (\Exception $e) {
+            return response()->json(['message' => $e->getMessage()], 500);
         }
 
-        return response()->json([
-            'message' => 'Erreur lors de la génération par l\'IA.',
-            'error' => $lastError
-        ], 500);
+        return response()->json(['message' => 'Echec de la génération'], 500);
     }
 }

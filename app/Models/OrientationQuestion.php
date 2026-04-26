@@ -11,6 +11,10 @@ class OrientationQuestion extends Model
 
     protected $fillable = ['question_text'];
 
+    protected $casts = [
+        'question_text' => 'array',
+    ];
+
     public function options()
     {
         return $this->hasMany(OrientationOption::class);

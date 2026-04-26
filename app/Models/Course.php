@@ -6,7 +6,12 @@ use Illuminate\Database\Eloquent\Model;
 
 class Course extends Model
 {
-    protected $fillable = ['formation_id', 'title', 'description', 'image', 'duration'];
+    protected $fillable = ['formation_id', 'title', 'description', 'duration'];
+
+    protected $casts = [
+        'title' => 'array',
+        'description' => 'array',
+    ];
 
     public function formation()
     {

@@ -8,6 +8,10 @@ class QuizQuestion extends Model
 {
     protected $fillable = ['quiz_id', 'question_text'];
 
+    protected $casts = [
+        'question_text' => 'array',
+    ];
+
     public function quiz()
     {
         return $this->belongsTo(Quiz::class);

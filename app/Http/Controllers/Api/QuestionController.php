@@ -19,19 +19,59 @@ class QuestionController extends Controller
     {
         $validated = $request->validate([
             'question_text' => 'required|string',
+            'language' => 'required|in:fr,ar,en', // Source lang
             'options' => 'required|array|min:2',
             'options.*.option_text' => 'required|string',
             'options.*.domain_id' => 'required|exists:domains,id',
             'options.*.points' => 'required|integer',
         ]);
 
-        return DB::transaction(function () use ($validated) {
+        $sourceLang = $validated['language'];
+        $aiService = new \App\Services\AiService();
+        $languages = ['fr', 'ar', 'en'];
+
+        // Prepare translations for Question and Options
+        $questionTranslations = [];
+        $optionsTranslations = []; // [option_index => [lang => text]]
+
+        foreach ($languages as $lang) {
+            if ($lang === $sourceLang) {
+                $questionTranslations[$lang] = $validated['question_text'];
+                foreach ($validated['options'] as $idx => $opt) {
+                    $optionsTranslations[$idx][$lang] = $opt['option_text'];
+                }
+            } else {
+                $translated = $aiService->translateQuestion([
+                    'question_text' => $validated['question_text'],
+                    'options' => $validated['options']
+                ], $lang);
+
+                if ($translated) {
+                    $questionTranslations[$lang] = $translated['question_text'];
+                    foreach ($translated['options'] as $idx => $opt) {
+                        $optionsTranslations[$idx][$lang] = $opt['option_text'];
+                    }
+                } else {
+                    // Fallback to source lang if translation fails
+                    $questionTranslations[$lang] = $validated['question_text'];
+                    foreach ($validated['options'] as $idx => $opt) {
+                        $optionsTranslations[$idx][$lang] = $opt['option_text'];
+                    }
+                }
+            }
+        }
+
+        return DB::transaction(function () use ($questionTranslations, $optionsTranslations, $validated) {
             $question = OrientationQuestion::create([
-                'question_text' => $validated['question_text']
+                'question_text' => $questionTranslations
             ]);
 
-            foreach ($validated['options'] as $optionData) {
-                $question->options()->create($optionData);
+            foreach ($validated['options'] as $idx => $optionData) {
+                $question->options()->create([
+                    'option_text' => $optionsTranslations[$idx],
+                    'domain_id' => $optionData['domain_id'],
+                    'points' => $optionData['points']
+                ]);
             }
 
             return $question->load('options.domain');
@@ -47,6 +87,7 @@ class QuestionController extends Controller
     {
         $validated = $request->validate([
             'question_text' => 'required|string',
+            'language' => 'required|in:fr,ar,en', // Source lang
             'options' => 'required|array|min:2',
             'options.*.id' => 'sometimes',
             'options.*.option_text' => 'required|string',
@@ -54,18 +95,53 @@ class QuestionController extends Controller
             'options.*.points' => 'required|integer',
         ]);
 
-        return DB::transaction(function () use ($validated, $question) {
+        $aiService = new \App\Services\AiService();
+        $languages = ['fr', 'ar', 'en'];
+
+        // Get translations for all languages
+        $dataByLang = [];
+        foreach ($languages as $lang) {
+            if ($lang === $validated['language']) {
+                $dataByLang[$lang] = [
+                    'question_text' => $validated['question_text'],
+                    'options' => array_map(fn($o) => ['option_text' => $o['option_text']], $validated['options'])
+                ];
+            } else {
+                $translated = $aiService->translateQuestion([
+                    'question_text' => $validated['question_text'],
+                    'options' => array_map(fn($o) => ['option_text' => $o['option_text']], $validated['options'])
+                ], $lang);
+                
+                $dataByLang[$lang] = $translated ?: [
+                    'question_text' => $validated['question_text'],
+                    'options' => array_map(fn($o) => ['option_text' => $o['option_text']], $validated['options'])
+                ];
+            }
+        }
+
+        return DB::transaction(function () use ($dataByLang, $validated, $question, $languages) {
+            $qTextJson = [];
+            foreach ($languages as $lang) {
+                $qTextJson[$lang] = $dataByLang[$lang]['question_text'];
+            }
+
             $question->update([
-                'question_text' => $validated['question_text']
+                'question_text' => $qTextJson
             ]);
 
-            // Simple approach: delete old options and create new ones
-            // Or more complex: update existing and delete missing.
-            // For MVP, we'll replace them.
             $question->options()->delete();
 
-            foreach ($validated['options'] as $optionData) {
-                $question->options()->create($optionData);
+            foreach ($validated['options'] as $idx => $optionData) {
+                $optTextJson = [];
+                foreach ($languages as $lang) {
+                    $optTextJson[$lang] = $dataByLang[$lang]['options'][$idx]['option_text'] ?? $optionData['option_text'];
+                }
+
+                $question->options()->create([
+                    'option_text' => $optTextJson,
+                    'domain_id' => $optionData['domain_id'],
+                    'points' => $optionData['points']
+                ]);
             }
 
             return $question->load('options.domain');

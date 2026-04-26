@@ -8,6 +8,11 @@ class Formation extends Model
 {
     protected $fillable = ['domain_id', 'title', 'description', 'image'];
 
+    protected $casts = [
+        'title' => 'array',
+        'description' => 'array',
+    ];
+
     public function domain()
     {
         return $this->belongsTo(Domain::class);

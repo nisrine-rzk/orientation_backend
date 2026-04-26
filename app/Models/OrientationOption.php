@@ -9,7 +9,11 @@ class OrientationOption extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['orientation_question_id', 'domain_id', 'option_text', 'points'];
+    protected $fillable = ['orientation_question_id', 'option_text', 'domain_id', 'points'];
+
+    protected $casts = [
+        'option_text' => 'array',
+    ];
 
     public function question()
     {

@@ -23,6 +23,7 @@ class User extends Authenticatable
         'email',
         'password',
         'role',
+        'preferred_language',
     ];
 
     public function orientationResults()

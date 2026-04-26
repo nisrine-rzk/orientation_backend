@@ -23,6 +23,7 @@ class AuthController extends Controller
             'email' => $validatedData['email'],
             'password' => Hash::make($validatedData['password']),
             'role' => 'user',
+            'preferred_language' => $request->input('preferred_language', 'fr'),
         ]);
 
         $token = $user->createToken('auth_token')->plainTextToken;
@@ -79,6 +80,7 @@ class AuthController extends Controller
         $validatedData = $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|string|email|max:255|unique:users,email,' . $user->id,
+            'preferred_language' => 'nullable|in:fr,ar,en',
         ]);
 
         $user->update($validatedData);

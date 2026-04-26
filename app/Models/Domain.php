@@ -11,6 +11,11 @@ class Domain extends Model
 
     protected $fillable = ['name', 'description', 'icon'];
 
+    protected $casts = [
+        'name' => 'array',
+        'description' => 'array',
+    ];
+
     public function options()
     {
         return $this->hasMany(OrientationOption::class);

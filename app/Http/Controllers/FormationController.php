@@ -19,9 +19,33 @@ class FormationController extends Controller
             'title' => 'required|string|max:255',
             'description' => 'nullable|string',
             'image' => 'nullable|string',
+            'language' => 'required|in:fr,ar,en', // Source lang
         ]);
         
-        $formation = Formation::create($validated);
+        $sourceLang = $validated['language'];
+        $aiService = new \App\Services\AiService();
+        $languages = ['fr', 'ar', 'en'];
+
+        $titleTranslations = [];
+        $descTranslations = [];
+
+        foreach ($languages as $lang) {
+            if ($lang === $sourceLang) {
+                $titleTranslations[$lang] = $validated['title'];
+                $descTranslations[$lang] = $validated['description'] ?? '';
+            } else {
+                $titleTranslations[$lang] = $aiService->translateText($validated['title'], $lang);
+                $descTranslations[$lang] = $aiService->translateText($validated['description'] ?? '', $lang);
+            }
+        }
+
+        $formation = Formation::create([
+            'domain_id' => $validated['domain_id'],
+            'title' => $titleTranslations,
+            'description' => $descTranslations,
+            'image' => $validated['image'] ?? null,
+        ]);
+
         return response()->json($formation, 201);
     }
 
@@ -37,6 +61,7 @@ class FormationController extends Controller
             'title' => 'required|string|max:255',
             'description' => 'nullable|string',
             'image' => 'nullable|string',
+            'language' => 'required|in:fr,ar,en',
         ]);
         
         $formation->update($validated);

@@ -20,9 +20,34 @@ class CourseController extends Controller
             'description' => 'nullable|string',
             'image' => 'nullable|string',
             'duration' => 'nullable|string',
+            'language' => 'required|in:fr,ar,en', // Source lang
         ]);
         
-        $course = Course::create($validated);
+        $sourceLang = $validated['language'];
+        $aiService = new \App\Services\AiService();
+        $languages = ['fr', 'ar', 'en'];
+
+        $titleTranslations = [];
+        $descTranslations = [];
+
+        foreach ($languages as $lang) {
+            if ($lang === $sourceLang) {
+                $titleTranslations[$lang] = $validated['title'];
+                $descTranslations[$lang] = $validated['description'] ?? '';
+            } else {
+                $titleTranslations[$lang] = $aiService->translateText($validated['title'], $lang);
+                $descTranslations[$lang] = $aiService->translateText($validated['description'] ?? '', $lang);
+            }
+        }
+
+        $course = Course::create([
+            'formation_id' => $validated['formation_id'],
+            'title' => $titleTranslations,
+            'description' => $descTranslations,
+            'image' => $validated['image'] ?? null,
+            'duration' => $validated['duration'] ?? null,
+        ]);
+
         return response()->json($course, 201);
     }
 
@@ -39,9 +64,34 @@ class CourseController extends Controller
             'description' => 'nullable|string',
             'image' => 'nullable|string',
             'duration' => 'nullable|string',
+            'language' => 'required|in:fr,ar,en', // Source lang
         ]);
         
-        $course->update($validated);
+        $sourceLang = $validated['language'];
+        $aiService = new \App\Services\AiService();
+        $languages = ['fr', 'ar', 'en'];
+
+        $titleTranslations = [];
+        $descTranslations = [];
+
+        foreach ($languages as $lang) {
+            if ($lang === $sourceLang) {
+                $titleTranslations[$lang] = $validated['title'];
+                $descTranslations[$lang] = $validated['description'] ?? '';
+            } else {
+                $titleTranslations[$lang] = $aiService->translateText($validated['title'], $lang);
+                $descTranslations[$lang] = $aiService->translateText($validated['description'] ?? '', $lang);
+            }
+        }
+
+        $course->update([
+            'formation_id' => $validated['formation_id'],
+            'title' => $titleTranslations,
+            'description' => $descTranslations,
+            'image' => $validated['image'] ?? $course->image,
+            'duration' => $validated['duration'] ?? $course->duration,
+        ]);
+
         return response()->json($course);
     }
 
@@ -51,9 +101,10 @@ class CourseController extends Controller
         return response()->json(['message' => 'Deleted successfully']);
     }
 
-    public function byFormation($formationId)
+    public function byFormation(Request $request, $formationId)
     {
-        $courses = Course::where('formation_id', $formationId)->get();
+        $courses = Course::where('formation_id', $formationId)
+            ->get();
         return response()->json($courses);
     }
 }

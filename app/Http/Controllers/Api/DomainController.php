@@ -19,9 +19,31 @@ class DomainController extends Controller
             'name' => 'required|string|max:255',
             'description' => 'nullable|string',
             'icon' => 'nullable|string',
+            'language' => 'required|in:fr,ar,en', // Source language
         ]);
 
-        return Domain::create($validated);
+        $sourceLang = $validated['language'];
+        $aiService = new \App\Services\AiService();
+        $languages = ['fr', 'ar', 'en'];
+
+        $nameTranslations = [];
+        $descTranslations = [];
+
+        foreach ($languages as $lang) {
+            if ($lang === $sourceLang) {
+                $nameTranslations[$lang] = $validated['name'];
+                $descTranslations[$lang] = $validated['description'] ?? '';
+            } else {
+                $nameTranslations[$lang] = $aiService->translateText($validated['name'], $lang);
+                $descTranslations[$lang] = $aiService->translateText($validated['description'] ?? '', $lang);
+            }
+        }
+
+        return Domain::create([
+            'name' => $nameTranslations,
+            'description' => $descTranslations,
+            'icon' => $validated['icon'],
+        ]);
     }
 
     public function show(Domain $domain)
@@ -35,9 +57,32 @@ class DomainController extends Controller
             'name' => 'required|string|max:255',
             'description' => 'nullable|string',
             'icon' => 'nullable|string',
+            'language' => 'required|in:fr,ar,en', // Source lang of the edit
         ]);
 
-        $domain->update($validated);
+        $sourceLang = $validated['language'];
+        $aiService = new \App\Services\AiService();
+        $languages = ['fr', 'ar', 'en'];
+
+        $nameTranslations = [];
+        $descTranslations = [];
+
+        foreach ($languages as $lang) {
+            if ($lang === $sourceLang) {
+                $nameTranslations[$lang] = $validated['name'];
+                $descTranslations[$lang] = $validated['description'] ?? '';
+            } else {
+                $nameTranslations[$lang] = $aiService->translateText($validated['name'], $lang);
+                $descTranslations[$lang] = $aiService->translateText($validated['description'] ?? '', $lang);
+            }
+        }
+
+        $domain->update([
+            'name' => $nameTranslations,
+            'description' => $descTranslations,
+            'icon' => $validated['icon'] ?? $domain->icon,
+        ]);
+
         return $domain;
     }
 

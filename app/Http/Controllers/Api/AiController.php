@@ -30,18 +30,28 @@ class AiController extends Controller
             return response()->json(['error' => 'Aucun domaine trouvé en base de données.'], 400);
         }
 
-        $domainNames = $domains->pluck('name')->toArray();
-        
-        // Create a normalized map (lowercase keys)
+        $lang = $request->header('Accept-Language', 'fr');
+        if (!in_array($lang, ['fr', 'ar', 'en'])) $lang = 'fr';
+
+        // Extract localized domain names
+        $domainNames = [];
         $domainMap = [];
         foreach ($domains as $d) {
-            $domainMap[strtolower(trim($d->name))] = $d->id;
+            $nameStr = is_array($d->name) ? ($d->name[$lang] ?? $d->name['fr'] ?? $d->name['en'] ?? '') : $d->name;
+            if ($nameStr) {
+                $domainNames[] = $nameStr;
+                $domainMap[strtolower(trim($nameStr))] = $d->id;
+            }
         }
 
-        $aiQuestions = $this->aiService->generateTestQuestions($domainNames, $request->count);
+        try {
+            $aiQuestions = $this->aiService->generateTestQuestions($domainNames, $request->count, $lang);
+        } catch (\Exception $e) {
+            return response()->json(['error' => $e->getMessage()], 400);
+        }
 
         if (empty($aiQuestions)) {
-            return response()->json(['questions' => []]);
+            return response()->json(['error' => 'La génération n\'a rien produit. Veuillez réessayer.'], 400);
         }
 
         // Map domain names to IDs for saving later
@@ -88,20 +98,43 @@ class AiController extends Controller
 
         DB::beginTransaction();
         try {
+            $lang = $request->header('Accept-Language', 'fr');
+            if (!in_array($lang, ['fr', 'ar', 'en'])) $lang = 'fr';
+            $languages = ['fr', 'ar', 'en'];
+
             foreach ($request->questions as $qData) {
+                // Prepare translations
+                $qTextTranslations = [];
+                foreach ($languages as $l) {
+                    if ($l === $lang) {
+                        $qTextTranslations[$l] = $qData['text'];
+                    } else {
+                        $qTextTranslations[$l] = $this->aiService->translateText($qData['text'], $l);
+                    }
+                }
+
                 // Create the question
                 $question = OrientationQuestion::create([
-                    'question_text' => $qData['text']
+                    'question_text' => $qTextTranslations
                 ]);
 
                 // Create options for this question
                 foreach ($qData['options'] as $oData) {
                     if (isset($oData['domain_id'])) {
+                        $oTextTranslations = [];
+                        foreach ($languages as $l) {
+                            if ($l === $lang) {
+                                $oTextTranslations[$l] = $oData['text'];
+                            } else {
+                                $oTextTranslations[$l] = $this->aiService->translateText($oData['text'], $l);
+                            }
+                        }
+
                         OrientationOption::create([
                             'orientation_question_id' => $question->id,
-                            'option_text' => $oData['text'],
+                            'option_text' => $oTextTranslations,
                             'domain_id' => $oData['domain_id'],
-                            'points' => 5 // Global points for orientation tests
+                            'points' => 5
                         ]);
                     }
                 }

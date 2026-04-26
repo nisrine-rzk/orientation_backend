@@ -11,14 +11,11 @@ class FormationController extends Controller
     /**
      * Display a listing of the resource.
      */
-    public function index()
+    public function index(Request $request)
     {
         return Formation::with('domain')->get();
     }
 
-    /**
-     * Store a newly created resource in storage.
-     */
     public function store(Request $request)
     {
         $validatedData = $request->validate([
@@ -26,24 +23,41 @@ class FormationController extends Controller
             'title' => 'required|string|max:255',
             'description' => 'required|string',
             'image' => 'nullable|string',
+            'language' => 'required|in:fr,ar,en',
         ]);
 
-        $formation = Formation::create($validatedData);
+        $sourceLang = $validatedData['language'];
+        $aiService = new \App\Services\AiService();
+        $languages = ['fr', 'ar', 'en'];
+
+        $titleTranslations = [];
+        $descTranslations = [];
+
+        foreach ($languages as $lang) {
+            if ($lang === $sourceLang) {
+                $titleTranslations[$lang] = $validatedData['title'];
+                $descTranslations[$lang] = $validatedData['description'];
+            } else {
+                $titleTranslations[$lang] = $aiService->translateText($validatedData['title'], $lang);
+                $descTranslations[$lang] = $aiService->translateText($validatedData['description'], $lang);
+            }
+        }
+
+        $formation = Formation::create([
+            'domain_id' => $validatedData['domain_id'],
+            'title' => $titleTranslations,
+            'description' => $descTranslations,
+            'image' => $validatedData['image'] ?? null,
+        ]);
 
         return response()->json($formation, 201);
     }
 
-    /**
-     * Display the specified resource.
-     */
     public function show(string $id)
     {
         return Formation::with('domain')->findOrFail($id);
     }
 
-    /**
-     * Update the specified resource in storage.
-     */
     public function update(Request $request, string $id)
     {
         $formation = Formation::findOrFail($id);
@@ -53,9 +67,32 @@ class FormationController extends Controller
             'title' => 'required|string|max:255',
             'description' => 'required|string',
             'image' => 'nullable|string',
+            'language' => 'required|in:fr,ar,en',
         ]);
 
-        $formation->update($validatedData);
+        $sourceLang = $validatedData['language'];
+        $aiService = new \App\Services\AiService();
+        $languages = ['fr', 'ar', 'en'];
+
+        $titleTranslations = [];
+        $descTranslations = [];
+
+        foreach ($languages as $lang) {
+            if ($lang === $sourceLang) {
+                $titleTranslations[$lang] = $validatedData['title'];
+                $descTranslations[$lang] = $validatedData['description'];
+            } else {
+                $titleTranslations[$lang] = $aiService->translateText($validatedData['title'], $lang);
+                $descTranslations[$lang] = $aiService->translateText($validatedData['description'], $lang);
+            }
+        }
+
+        $formation->update([
+            'domain_id' => $validatedData['domain_id'],
+            'title' => $titleTranslations,
+            'description' => $descTranslations,
+            'image' => $validatedData['image'] ?? $formation->image,
+        ]);
 
         return response()->json($formation);
     }
@@ -74,8 +111,11 @@ class FormationController extends Controller
     /**
      * Get formations by domain ID.
      */
-    public function getByDomain($domainId)
+    public function getByDomain(Request $request, $domainId)
     {
+        $lang = $request->header('Accept-Language', 'fr');
+        if (!in_array($lang, ['fr', 'ar', 'en'])) $lang = 'fr';
+
         $formations = Formation::where('domain_id', $domainId)
             ->with('domain')
             ->get();

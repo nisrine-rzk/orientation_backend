@@ -8,6 +8,11 @@ class Quiz extends Model
 {
     protected $fillable = ['formation_id', 'title', 'description', 'passing_score'];
 
+    protected $casts = [
+        'title' => 'array',
+        'description' => 'array',
+    ];
+
     public function formation()
     {
         return $this->belongsTo(Formation::class);

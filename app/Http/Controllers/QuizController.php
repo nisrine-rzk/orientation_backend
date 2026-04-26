@@ -8,11 +8,17 @@ use App\Models\UserQuizAnswer;
 
 class QuizController extends Controller
 {
-    public function showByFormation($formationId)
+    public function showByFormation(Request $request, $formationId)
     {
+        $lang = $request->header('Accept-Language', 'fr');
+        if (!in_array($lang, ['fr', 'ar', 'en'])) $lang = 'fr';
+
         $quiz = Quiz::where('formation_id', $formationId)
-                    ->with(['questions.answers' => function($q) {
-                        $q->select('id', 'quiz_question_id', 'answer_text'); // omit is_correct for students
+                    ->where('language', $lang)
+                    ->with(['questions' => function($q) use ($lang) {
+                        $q->where('language', $lang)->with(['answers' => function($q2) use ($lang) {
+                            $q2->where('language', $lang)->select('id', 'quiz_question_id', 'answer_text'); // omit is_correct for students
+                        }]);
                     }])->first();
 
         if (!$quiz) {

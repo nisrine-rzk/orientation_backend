@@ -24,6 +24,7 @@ class QuizController extends Controller
             'title' => 'required|string|max:255',
             'description' => 'nullable|string',
             'passing_score' => 'integer|min:0|max:100',
+            'language' => 'required|in:fr,ar,en', // Source lang
             'questions' => 'required|array|min:1',
             'questions.*.question_text' => 'required|string',
             'questions.*.answers' => 'required|array|min:2',
@@ -31,27 +32,73 @@ class QuizController extends Controller
             'questions.*.answers.*.is_correct' => 'required|boolean',
         ]);
 
-        $quiz = Quiz::create([
-            'formation_id' => $validated['formation_id'],
-            'title' => $validated['title'],
-            'description' => $validated['description'] ?? null,
-            'passing_score' => $validated['passing_score'] ?? 50,
-        ]);
+        $sourceLang = $validated['language'];
+        $aiService = new \App\Services\AiService();
+        $languages = ['fr', 'ar', 'en'];
 
-        foreach ($validated['questions'] as $qData) {
-            $question = $quiz->questions()->create([
-                'question_text' => $qData['question_text']
-            ]);
-
-            foreach ($qData['answers'] as $aData) {
-                $question->answers()->create([
-                    'answer_text' => $aData['answer_text'],
-                    'is_correct' => $aData['is_correct']
-                ]);
+        // Prepare translations
+        $quizDataByLang = [];
+        foreach ($languages as $lang) {
+            if ($lang === $sourceLang) {
+                $quizDataByLang[$lang] = [
+                    'title' => $validated['title'],
+                    'description' => $validated['description'] ?? '',
+                    'questions' => $validated['questions']
+                ];
+            } else {
+                $quizDataByLang[$lang] = $aiService->translateQuiz([
+                    'title' => $validated['title'],
+                    'description' => $validated['description'] ?? '',
+                    'questions' => $validated['questions']
+                ], $lang) ?: [
+                    'title' => $validated['title'],
+                    'description' => $validated['description'] ?? '',
+                    'questions' => $validated['questions']
+                ];
             }
         }
 
-        return response()->json(['message' => 'Quiz created successfully', 'quiz' => $quiz->load('questions.answers')], 201);
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($quizDataByLang, $validated, $languages) {
+            $titleJson = [];
+            $descJson = [];
+            foreach ($languages as $lang) {
+                $titleJson[$lang] = $quizDataByLang[$lang]['title'];
+                $descJson[$lang] = $quizDataByLang[$lang]['description'];
+            }
+
+            $quiz = Quiz::create([
+                'formation_id' => $validated['formation_id'],
+                'title' => $titleJson,
+                'description' => $descJson,
+                'passing_score' => $validated['passing_score'] ?? 50,
+            ]);
+
+            // For questions, we need to iterate by index across languages
+            foreach ($quizDataByLang[$validated['language']]['questions'] as $qIdx => $sourceQ) {
+                $qTextJson = [];
+                foreach ($languages as $lang) {
+                    $qTextJson[$lang] = $quizDataByLang[$lang]['questions'][$qIdx]['question_text'] ?? $sourceQ['question_text'];
+                }
+
+                $question = $quiz->questions()->create([
+                    'question_text' => $qTextJson
+                ]);
+
+                foreach ($sourceQ['answers'] as $aIdx => $sourceA) {
+                    $aTextJson = [];
+                    foreach ($languages as $lang) {
+                        $aTextJson[$lang] = $quizDataByLang[$lang]['questions'][$qIdx]['answers'][$aIdx]['answer_text'] ?? $sourceA['answer_text'];
+                    }
+
+                    $question->answers()->create([
+                        'answer_text' => $aTextJson,
+                        'is_correct' => $sourceA['is_correct']
+                    ]);
+                }
+            }
+
+            return response()->json(['message' => 'Quiz created successfully', 'quiz' => $quiz->load('questions.answers')], 201);
+        });
     }
 
     public function show($id)
@@ -69,6 +116,7 @@ class QuizController extends Controller
             'title' => 'required|string|max:255',
             'description' => 'nullable|string',
             'passing_score' => 'integer|min:0|max:100',
+            'language' => 'required|in:fr,ar,en', // Source lang
             'questions' => 'required|array|min:1',
             'questions.*.question_text' => 'required|string',
             'questions.*.answers' => 'required|array|min:2',
@@ -76,34 +124,79 @@ class QuizController extends Controller
             'questions.*.answers.*.is_correct' => 'required|boolean',
         ]);
 
-        $quiz->update([
-            'formation_id' => $validated['formation_id'],
-            'title' => $validated['title'],
-            'description' => $validated['description'] ?? null,
-            'passing_score' => $validated['passing_score'] ?? 50,
-        ]);
+        $sourceLang = $validated['language'];
+        $aiService = new \App\Services\AiService();
+        $languages = ['fr', 'ar', 'en'];
 
-        // Clean up old questions and answers
-        foreach ($quiz->questions as $q) {
-            $q->answers()->delete();
-        }
-        $quiz->questions()->delete();
-
-        // Create new ones
-        foreach ($validated['questions'] as $qData) {
-            $question = $quiz->questions()->create([
-                'question_text' => $qData['question_text']
-            ]);
-
-            foreach ($qData['answers'] as $aData) {
-                $question->answers()->create([
-                    'answer_text' => $aData['answer_text'],
-                    'is_correct' => $aData['is_correct']
-                ]);
+        // Prepare translations
+        $quizDataByLang = [];
+        foreach ($languages as $lang) {
+            if ($lang === $sourceLang) {
+                $quizDataByLang[$lang] = [
+                    'title' => $validated['title'],
+                    'description' => $validated['description'] ?? '',
+                    'questions' => $validated['questions']
+                ];
+            } else {
+                $quizDataByLang[$lang] = $aiService->translateQuiz([
+                    'title' => $validated['title'],
+                    'description' => $validated['description'] ?? '',
+                    'questions' => $validated['questions']
+                ], $lang) ?: [
+                    'title' => $validated['title'],
+                    'description' => $validated['description'] ?? '',
+                    'questions' => $validated['questions']
+                ];
             }
         }
 
-        return response()->json(['message' => 'Quiz updated successfully', 'quiz' => $quiz->load('questions.answers')], 200);
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($quizDataByLang, $validated, $languages, $quiz) {
+            $titleJson = [];
+            $descJson = [];
+            foreach ($languages as $lang) {
+                $titleJson[$lang] = $quizDataByLang[$lang]['title'];
+                $descJson[$lang] = $quizDataByLang[$lang]['description'];
+            }
+
+            $quiz->update([
+                'formation_id' => $validated['formation_id'],
+                'title' => $titleJson,
+                'description' => $descJson,
+                'passing_score' => $validated['passing_score'] ?? 50,
+            ]);
+
+            // Clean up old questions and answers
+            foreach ($quiz->questions as $q) {
+                $q->answers()->delete();
+            }
+            $quiz->questions()->delete();
+
+            // Create new ones with translations
+            foreach ($quizDataByLang[$validated['language']]['questions'] as $qIdx => $sourceQ) {
+                $qTextJson = [];
+                foreach ($languages as $lang) {
+                    $qTextJson[$lang] = $quizDataByLang[$lang]['questions'][$qIdx]['question_text'] ?? $sourceQ['question_text'];
+                }
+
+                $question = $quiz->questions()->create([
+                    'question_text' => $qTextJson
+                ]);
+
+                foreach ($sourceQ['answers'] as $aIdx => $sourceA) {
+                    $aTextJson = [];
+                    foreach ($languages as $lang) {
+                        $aTextJson[$lang] = $quizDataByLang[$lang]['questions'][$qIdx]['answers'][$aIdx]['answer_text'] ?? $sourceA['answer_text'];
+                    }
+
+                    $question->answers()->create([
+                        'answer_text' => $aTextJson,
+                        'is_correct' => $sourceA['is_correct']
+                    ]);
+                }
+            }
+
+            return response()->json(['message' => 'Quiz updated successfully', 'quiz' => $quiz->load('questions.answers')], 200);
+        });
     }
 
     public function destroy($id)
@@ -118,20 +211,26 @@ class QuizController extends Controller
         $request->validate([
             'title' => 'required|string',
             'description' => 'nullable|string',
-            'question_count' => 'nullable|integer|min:1|max:50'
+            'question_count' => 'nullable|integer|min:1|max:50',
+            'language' => 'nullable|in:fr,ar,en'
         ]);
 
         $title = $request->title;
         $description = $request->description;
         $questionCount = $request->input('question_count', 5);
+        $language = $request->input('language', 'fr');
         $apiKey = config('services.gemini.key');
 
         if (!$apiKey) {
             return response()->json(['message' => 'Gemini API Key non configurée.'], 500);
         }
 
+        $langMap = ['fr' => 'Français', 'ar' => 'Arabe', 'en' => 'Anglais'];
+        $langStr = $langMap[$language];
+
         $prompt = "Génère un quiz de $questionCount questions à choix multiples (QCM) pour une formation intitulée \"$title\". 
         Description de la formation: \"$description\".
+        ATTENTION EXTRÊME : Le texte de toutes les questions et réponses DOIT être RIGOUREUSEMENT rédigé en langue : $langStr.
         
         Chaque question doit avoir exactement 4 options de réponse, dont une seule est correcte.
         Retourne UNIQUEMENT un objet JSON pur (pas de texte avant ou après, pas de blocs de code markdown) au format suivant:

@@ -12,11 +12,9 @@ use Illuminate\Support\Facades\Auth;
 
 class OrientationController extends Controller
 {
-    public function getQuestions()
+    public function getQuestions(Request $request)
     {
-        return OrientationQuestion::with(['options' => function($query) {
-            $query->select('id', 'orientation_question_id', 'option_text');
-        }])->get();
+        return OrientationQuestion::with('options')->get();
     }
 
     public function submitTest(Request $request)
@@ -46,7 +44,8 @@ class OrientationController extends Controller
         $detailedScores = [];
         $domains = Domain::all();
         foreach ($domains as $domain) {
-            $detailedScores[$domain->name] = $scores[$domain->id] ?? 0;
+            $nameStr = is_array($domain->name) ? ($domain->name['fr'] ?? $domain->name['en'] ?? 'Domaine') : $domain->name;
+            $detailedScores[$nameStr] = $scores[$domain->id] ?? 0;
         }
 
         $result = OrientationResult::create([

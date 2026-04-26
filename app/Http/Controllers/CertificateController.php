@@ -110,14 +110,23 @@ class CertificateController extends Controller
             return response()->json(['message' => 'Unauthorized.'], 403);
         }
 
+        $lang = $certificate->user->preferred_language ?? 'fr';
+        $title = $certificate->formation->title;
+        $localizedTitle = (is_array($title) ? ($title[$lang] ?? $title['fr'] ?? $title['ar'] ?? $title['en'] ?? '') : $title);
+
         $data = [
             'user_name' => $certificate->user->name,
-            'formation_title' => $certificate->formation->title,
+            'formation_title' => $localizedTitle,
             'date' => $certificate->issued_at->format('d/m/Y'),
-            'certificate_number' => $certificate->certificate_number
+            'certificate_number' => $certificate->certificate_number,
+            'lang' => $lang,
         ];
 
-        $pdf = Pdf::loadView('certificate', $data);
-        return $pdf->download('Certificat_' . Str::slug($certificate->formation->title) . '.pdf');
+        $templateName = 'certificate_' . $lang;
+        // Fallback to default certificate if template not found
+        $view = view()->exists($templateName) ? $templateName : 'certificate';
+
+        $pdf = Pdf::loadView($view, $data);
+        return $pdf->download('Certificat_' . Str::slug($localizedTitle) . '.pdf');
     }
 }
