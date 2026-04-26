@@ -17,4 +17,14 @@ class Formation extends Model
     {
         return $this->hasMany(Course::class);
     }
+
+    public function quizzes()
+    {
+        return $this->hasMany(Quiz::class);
+    }
+
+    public function certificates()
+    {
+        return $this->hasMany(Certificate::class);
+    }
 }

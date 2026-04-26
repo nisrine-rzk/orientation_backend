@@ -17,48 +17,62 @@ class AdminController extends Controller
         return response()->json([
             'domains' => Domain::count(),
             'questions' => OrientationQuestion::count(),
-            'users' => User::where('role', 'user')->count(),
+            'users' => User::count(),
             'results' => OrientationResult::count(),
+            'formations' => \App\Models\Formation::count(),
+            'courses' => \App\Models\Course::count(),
+            'lessons' => \App\Models\Lesson::count(),
+            'quizzes' => \App\Models\Quiz::count(),
         ]);
     }
-
     public function getUsers()
     {
-        $users = User::where('role', 'user')
-            ->orderBy('created_at', 'desc')
-            ->get()
-            ->map(function($user) {
-                return [
-                    'id' => $user->id,
-                    'name' => $user->name,
-                    'email' => $user->email,
-                    'created_at' => $user->created_at,
-                    // Counters (to be dynamic once e-learning tables are added)
-                    'formations_count' => 0, 
-                    'quizzes_count' => 0,
-                    'certificates_count' => 0,
-                ];
-            });
-        
+        $users = User::orderBy('created_at', 'desc')->get()->map(function($user) {
+            return [
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
+                'role' => $user->role,
+                'created_at' => $user->created_at,
+                'formations_count' => 0, 
+                'quizzes_count' => 0,
+                'certificates_count' => 0,
+            ];
+        });
         return response()->json($users);
+    }
+
+    public function updateUser(Request $request, $id)
+    {
+        $user = User::findOrFail($id);
+        $validated = $request->validate([
+            'name' => 'required|string|max:255',
+            'email' => 'required|email|unique:users,email,' . $id,
+            'role' => 'required|in:user,admin',
+        ]);
+
+        $user->update($validated);
+        return response()->json($user);
     }
 
     public function getUserDetails($id)
     {
         $user = User::with(['orientationResults.primaryDomain'])->findOrFail($id);
-        
         return response()->json([
             'user' => $user,
             'orientation' => $user->orientationResults,
-            'formations' => [], // Empty placeholder for now
-            'quizzes' => [], // Empty placeholder for now
-            'certificates' => [] // Empty placeholder for now
+            'formations' => [], 
+            'quizzes' => [], 
+            'certificates' => [] 
         ]);
     }
 
     public function deleteUser($id)
     {
         $user = User::findOrFail($id);
+        if ($user->id === auth()->id()) {
+            return response()->json(['message' => 'Vous ne pouvez pas vous supprimer vous-même.'], 403);
+        }
         
         if ($user->role === 'admin') {
             return response()->json(['error' => 'Impossible de supprimer un administrateur'], 403);

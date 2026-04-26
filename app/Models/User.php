@@ -30,6 +30,16 @@ class User extends Authenticatable
         return $this->hasMany(OrientationResult::class);
     }
 
+    public function lessonProgress()
+    {
+        return $this->hasMany(LessonProgress::class);
+    }
+
+    public function certificates()
+    {
+        return $this->hasMany(Certificate::class);
+    }
+
     /**
      * The attributes that should be hidden for serialization.
      *
